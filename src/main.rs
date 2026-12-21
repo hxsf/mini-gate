@@ -66,7 +66,17 @@ impl ProxyHttp for Gateway {
     async fn request_filter(&self, session: &mut Session, ctx: &mut Self::CTX) -> Result<bool> {
         let id = session.req_header().headers.get(X_REQ_ID);
         debug!("[request_filter] CTX-ID={}, X-Request-ID={:?}", ctx.id, id);
-        Ok(false)
+
+        let mut resp = match session.req_header().uri.path() {
+            "/healthz" => ResponseHeader::build(200, None)?,
+            "/forbidden" => ResponseHeader::build(403, None)?,
+            _ => return Ok(false),
+        };
+        resp.insert_header(X_REQ_ID, ctx.id)?;
+        resp.set_content_length(0)?;
+        resp.insert_header("Connection", "close")?;
+        session.write_response_header(Box::new(resp), true).await?;
+        Ok(true)
     }
     async fn upstream_request_filter(
         &self,
