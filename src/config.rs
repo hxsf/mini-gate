@@ -2,19 +2,12 @@ use crate::rule::{DomainMatcher, PathMatcher, RuleMatcher};
 use crate::runtime::RuntimeConfig;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use snafu::ResultExt;
 use std::net::SocketAddr;
-use std::path::Path;
 
 #[derive(Debug, snafu::Snafu)]
 pub enum ParseConfigError {
-    FileNotFound,
-    NotFile,
     MissingUpstream,
     UpstreamNoServer,
-    ReadFileError {
-        source: std::io::Error,
-    },
     #[snafu(visibility(pub(crate)))]
     ParseJsonError {
         source: serde_json::Error,
@@ -23,16 +16,6 @@ pub enum ParseConfigError {
     EmptyRule,
 }
 
-pub(crate) fn read_file(path: impl AsRef<Path>) -> Result<String, ParseConfigError> {
-    let path = path.as_ref();
-    if !path.exists() {
-        return Err(ParseConfigError::FileNotFound);
-    }
-    if !path.is_file() {
-        return Err(ParseConfigError::NotFile);
-    }
-    std::fs::read_to_string(path).context(ReadFileSnafu)
-}
 pub fn parse_config(content: String) -> Result<RuntimeConfig, ParseConfigError> {
     RuntimeConfig::parse_string(content)
 }
