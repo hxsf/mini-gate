@@ -1,37 +1,14 @@
 //! 管理面的业务接口。HTTP 路由、头部和 JSON 编解码由 ServeHttp 层负责。
 //! 第 06 轮只实现 ReadApi，其他能力独立接入。
 
-use crate::config::RawConfig;
+use crate::rawconfig::RawConfig;
+use crate::snapshot::Revision;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
-use std::sync::Arc;
 
-pub(crate) type Revision = u64;
-
-#[derive(Debug, Serialize)]
-pub(crate) struct Status {
-    pub uptime_secs: u64,
-    pub revision: Revision,
-}
-
-/// 从同一次快照读取版本和声明配置。响应体只序列化 config，revision 用于 ETag。
-#[derive(Debug)]
-pub(crate) struct ConfigSnapshot {
-    pub revision: Revision,
-    pub config: RawConfig,
-}
-
-pub(crate) trait ReadApi: Send + Sync {
-    /// GET /healthz，表示管理服务自身是否可用。
-    fn healthz(&self) -> bool;
-
-    /// GET /api/status
-    fn status(&self) -> Status;
-
-    /// GET /api/config，返回当前生效的完整声明，包括未被路由引用的组。
-    fn config(&self) -> Arc<ConfigSnapshot>;
-}
+pub(crate) mod helpers;
+pub(crate) mod read;
 
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 

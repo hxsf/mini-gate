@@ -1,70 +1,74 @@
-use crate::rule::{DomainMatcher, PathMatcher, RuleMatcher};
+use crate::rawconfig::{ParseConfigError, RawConfig, SerdeJsonSnafu, parse_config};
+use crate::rule::{Rule, RuleMatcher};
 use crate::runtime::RuntimeConfig;
+use crate::snapshot::ConfigSnapshot;
+use crate::upstream::Upstream;
+use arc_swap::ArcSwap;
 use indexmap::IndexMap;
-use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use snafu::ResultExt;
+use std::sync::Arc;
 
-#[derive(Debug, snafu::Snafu)]
-pub enum ParseConfigError {
-    MissingUpstream,
-    UpstreamNoServer,
-    #[snafu(visibility(pub(crate)))]
-    ParseJsonError {
-        source: serde_json::Error,
-    },
-    PathParseError,
-    EmptyRule,
-}
+pub struct ConfigManager(ArcSwap<Config>);
 
-pub fn parse_config(content: String) -> Result<RuntimeConfig, ParseConfigError> {
-    RuntimeConfig::parse_string(content)
-}
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct RawConfig {
-    pub(crate) routes: Vec<Route>,
-    pub(crate) upstreams: IndexMap<String, RawUpstream>,
-}
-
-impl RawConfig {
-    pub fn valid(&self) -> Result<(), ParseConfigError> {
-        if self.routes.is_empty() {
-            return Err(ParseConfigError::EmptyRule);
-        }
-        for route in &self.routes {
-            if !route.path_prefix.starts_with('/') {
-                return Err(ParseConfigError::PathParseError);
-            }
-        }
-        Ok(())
+impl ConfigManager {
+    pub fn new(config: Config) -> Self {
+        Self(ArcSwap::new(Arc::new(config)))
+    }
+    pub fn parse_string(content: String) -> Result<Self, ParseConfigError> {
+        let c = parse_config(content)?;
+        Ok(Self::new(c))
+    }
+    pub fn swap(&self, config_snapshot: Config) {
+        self.0.store(Arc::new(config_snapshot));
+    }
+    pub fn current(&self) -> Arc<Config> {
+        self.0.load().clone()
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Route {
-    host: String,
-    path_prefix: String,
-    pub(crate) upstream: String,
+pub(crate) struct Config {
+    pub(crate) runtime: RuntimeConfig,
+    pub(crate) snapshot: ConfigSnapshot,
 }
 
-impl From<&Route> for RuleMatcher {
-    fn from(route: &Route) -> Self {
-        RuleMatcher {
-            domain: if route.host.is_empty() {
-                None
-            } else {
-                Some(DomainMatcher::exact(route.host.clone()))
+impl Config {
+    pub fn parse_string(content: String) -> Result<Self, ParseConfigError> {
+        let (runtime, raw_config) = Self::parse(content)?;
+        let raw_json = serde_json_canonicalizer::to_vec(&raw_config).context(SerdeJsonSnafu)?;
+        let revision = blake3::hash(&raw_json).to_hex().to_string();
+        Ok(Self {
+            runtime,
+            snapshot: ConfigSnapshot {
+                revision,
+                config: raw_config,
             },
-            method: None,
-            path: if route.path_prefix == "/" {
-                None
-            } else {
-                Some(PathMatcher::prefix(route.path_prefix.clone(), false))
-            },
-        }
+        })
     }
-}
+    fn parse(content: String) -> Result<(RuntimeConfig, RawConfig), ParseConfigError> {
+        let raw_config: RawConfig =
+            serde_json::from_str(&content).context(crate::rawconfig::ParseJsonSnafu)?;
+        raw_config.valid()?;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct RawUpstream {
-    pub(crate) servers: Vec<SocketAddr>,
+        let upstreams = &raw_config
+            .upstreams
+            .iter()
+            .map(|(k, v)| {
+                if v.servers.is_empty() {
+                    return Err(ParseConfigError::UpstreamNoServer);
+                }
+                let upstream = Upstream::new(k.clone(), v.servers.clone());
+                Ok((k, upstream))
+            })
+            .collect::<Result<IndexMap<_, _>, _>>()?;
+        let mut rules = Vec::with_capacity(raw_config.routes.len());
+        for raw_rule in &raw_config.routes {
+            let upstream = upstreams
+                .get(&raw_rule.upstream)
+                .cloned()
+                .ok_or(ParseConfigError::MissingUpstream)?;
+            let matcher: RuleMatcher = raw_rule.into();
+            rules.push(Arc::new(Rule::new(matcher, upstream)));
+        }
+        Ok((RuntimeConfig { rules }, raw_config))
+    }
 }

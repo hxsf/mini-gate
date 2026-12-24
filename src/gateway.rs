@@ -1,6 +1,6 @@
-use crate::config::{ParseConfigError, parse_config};
+use std::sync::Arc;
+use crate::config::ConfigManager;
 use crate::context;
-use crate::runtime::RuntimeConfig;
 use async_trait::async_trait;
 use pingora::Error;
 use pingora::http::{RequestHeader, ResponseHeader};
@@ -11,18 +11,17 @@ use tracing::{debug, info};
 const X_REQ_ID: &str = "X-Request-ID";
 const X_ORIGIN_NODE: &str = "X-Origin-Node";
 impl Gateway {
-    pub fn with_raw_config(content: String) -> Result<Self, ParseConfigError> {
-        let config = parse_config(content)?;
-        Ok(Self {
+    pub fn with_config_manager(config_manager: Arc<ConfigManager>) -> Self {
+        Self {
             id_gen: Default::default(),
-            config,
-        })
+            config_manager,
+        }
     }
 }
 
 pub struct Gateway {
     id_gen: AtomicU64,
-    config: RuntimeConfig,
+    config_manager: Arc<ConfigManager>,
 }
 
 #[async_trait]
@@ -76,8 +75,8 @@ impl ProxyHttp for Gateway {
             session.write_response_header(Box::new(resp), true).await?;
             return Ok(true);
         }
-
-        if let Some(route) = self.config.r#match(req_header) {
+        let config = self.config_manager.current();
+        if let Some(route) = config.runtime.r#match(req_header) {
             ctx.route = Some(route);
             Ok(false)
         } else {
