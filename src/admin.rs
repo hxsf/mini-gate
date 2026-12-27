@@ -1,7 +1,9 @@
 use crate::api::helpers::{ApiResponseError, IntoResponse};
 use crate::api::read::{Health, ReadApi, Status};
+use crate::api::{ApiError, ApiResult, PublishApi};
 use crate::config::{Config, ConfigManager};
-use crate::snapshot::ConfigSnapshot;
+use crate::rawconfig::{RawConfig, parse_config};
+use crate::snapshot::{ConfigSnapshot, Revision};
 use crate::store::ConfigStore;
 use async_trait::async_trait;
 use http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
@@ -78,5 +80,14 @@ impl ReadApi for SnapshotView {
     }
     fn config(&self) -> &ConfigSnapshot {
         &self.0.snapshot
+    }
+}
+
+#[async_trait]
+impl<S: ConfigStore> PublishApi for AdminService<S> {
+    async fn publish(&self, expected: Revision, candidate: RawConfig) -> ApiResult<Revision> {
+        let config = Config::from_raw(candidate).map_err(|e| ApiError::InvalidInput(e.to_string()))?;
+        let curr = self.config_manager.update(&expected, config);
+        Ok(curr)
     }
 }
