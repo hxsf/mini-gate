@@ -236,6 +236,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "bytes-utils"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dafe3a8757b027e2be6e4e5601ed563c55989fcf1546e933c66c8eb3a058d35"
+dependencies = [
+ "bytes",
+ "either",
+]
+
+[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -460,6 +470,24 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "subtle",
+]
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "enum_dispatch"
+version = "0.3.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa18ce2bc66555b3218614519ac839ddb759a7d6720732f979ef8d13be147ecd"
+dependencies = [
+ "once_cell",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -891,7 +919,10 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "blake3",
+ "bytes",
+ "bytes-utils",
  "clap",
+ "enum_dispatch",
  "http",
  "indexmap 2.15.0",
  "log",
@@ -903,6 +934,7 @@ dependencies = [
  "serde_json_canonicalizer",
  "snafu",
  "tempfile",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1226,7 +1258,7 @@ dependencies = [
  "flurry",
  "hashbrown 0.17.2",
  "log",
- "parking_lot 0.12.5",
+ "parking_lot 0.13.0",
  "rand",
  "tokio",
 ]

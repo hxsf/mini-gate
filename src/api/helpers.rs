@@ -1,8 +1,9 @@
-use crate::snapshot::ConfigSnapshot;
 use http::header::{CONTENT_LENGTH, CONTENT_TYPE, ETAG, IntoHeaderName, InvalidHeaderValue};
 use http::{HeaderMap, HeaderValue, Response, StatusCode};
+use regex::regex;
 use serde::Serialize;
 use snafu::ResultExt;
+use std::str::FromStr;
 
 #[derive(Debug, snafu::Snafu)]
 pub(crate) enum ApiResponseError {
@@ -103,6 +104,39 @@ pub(crate) enum ETag<T: AsRef<str>> {
     Storage(T),
     Weak(T),
 }
+
+impl<T: AsRef<str>> ETag<T> {
+    pub(crate) fn inner(&self) -> &T {
+        match self {
+            ETag::Storage(v) => v,
+            ETag::Weak(v) => v,
+        }
+    }
+    pub(crate) fn into_inner(self) -> T {
+        match self {
+            ETag::Storage(v) => v,
+            ETag::Weak(v) => v,
+        }
+    }
+}
+
+impl FromStr for ETag<String> {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match regex!(r#"^(W/)?"(\w+)"$"#).captures(s) {
+            Some(cap) => {
+                let (_, [weak, revision]) = cap.extract();
+                Ok(if weak == "" {
+                    ETag::Storage(revision.to_string())
+                } else {
+                    ETag::Weak(revision.to_string())
+                })
+            }
+            None => Err(()),
+        }
+    }
+}
+
 impl<T: AsRef<str>> HeaderModify for ETag<T> {
     fn modify(self, headers: &mut HeaderMap<HeaderValue>) -> Result<(), InvalidHeaderValue> {
         match self {
@@ -125,4 +159,16 @@ macro_rules! impl_into_response_by_json {
     };
 }
 
+use crate::api::ApiError;
 pub(crate) use impl_into_response_by_json;
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Result<Response<Vec<u8>>, ApiResponseError> {
+        Ok(match self {
+            ApiError::InvalidInput(_) => Response::builder().status(400).body(vec![]).unwrap(),
+            ApiError::RevisionConflict { .. } => Response::builder().status(400).body(vec![]).unwrap(),
+            ApiError::NotFound => Response::builder().status(404).body(vec![]).unwrap(),
+            ApiError::Internal => Response::builder().status(500).body(vec![]).unwrap(),
+        })
+    }
+}

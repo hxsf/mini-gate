@@ -1,19 +1,21 @@
 use crate::admin::AdminService;
-use crate::config::ConfigManager;
+use crate::background::Manager;
+use crate::background::config::ConfigError;
 use crate::rawconfig::ParseConfigError;
-use crate::store::{ConfigStore, FileConfigStore};
+use crate::store::FileConfigStore;
+use background::config::ConfigManager;
 use clap::Parser;
 use gateway::Gateway;
 use pingora::prelude::*;
 use pingora::services::listening::Service;
-use snafu::ResultExt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use snafu::ResultExt;
 use tracing::debug;
 
 mod admin;
 mod api;
+mod background;
 mod config;
 mod context;
 mod gateway;
@@ -44,8 +46,10 @@ enum AppError {
     ConfigIo { path: PathBuf, source: std::io::Error },
     #[snafu(transparent)]
     ParseError { source: ParseConfigError },
-    #[snafu(transparent)]
+    #[snafu(visibility(pub))]
     PingoraError { source: pingora::Error },
+    #[snafu(transparent)]
+    ConfigError { source: ConfigError },
 }
 fn main() -> Result<(), AppError> {
     tracing_subscriber::fmt::init();
@@ -54,20 +58,25 @@ fn main() -> Result<(), AppError> {
 
     let path = args.root_dir.join(&args.config);
     let store = FileConfigStore::new(&path);
-    let content = store.load().context(ConfigIoSnafu { path: &path })?;
+
     debug!(path = %path.display(), "config loaded");
-    let mut server = Server::new(None).map_err(|e| *e)?;
+    let config_manager = ConfigManager::new(store)?;
+
+    let (manager, cmd_sender) = Manager::new(config_manager);
+
+    let mut server = Server::new(None).map_err(|e| *e).context(PingoraSnafu)?;
     server.bootstrap();
-    let config_manager = Arc::new(ConfigManager::parse_string(content)?);
 
     if let Some(admin) = args.admin {
-        let store = FileConfigStore::new(&args.root_dir);
-        let mut service = Service::new("admin".to_owned(), AdminService::new(config_manager.clone(), store));
+        let mut service = Service::new(
+            "admin".to_owned(),
+            AdminService::new(cmd_sender, manager.subscribe_config()),
+        );
         service.add_tcp(admin.to_string().as_str());
         server.add_service(service);
     }
 
-    let mut service = http_proxy_service(&server.configuration, Gateway::with_config_manager(config_manager));
+    let mut service = http_proxy_service(&server.configuration, Gateway::with_config_manager(manager.subscribe_config()));
     service.add_tcp("127.0.0.1:8080");
     server.add_service(service);
 

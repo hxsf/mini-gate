@@ -21,3 +21,7 @@ blake3 = { version = "1.8.9", features = ["serde"] }
 serde_json_canonicalizer = "0.4.1"
 http = "1.6.0"
 parking_lot = "0.13.0"
+tokio = { version = "1", features = ["sync", "macros"] }
+enum_dispatch = "0.3.13"
+bytes = "1.12.2"
+bytes-utils = "0.1.4"

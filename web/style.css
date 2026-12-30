@@ -98,8 +98,10 @@ main { margin-left: var(--sidebar); }
 .toolbar { display: flex; align-items: center; gap: 13px; background: var(--paper); height: 74px; border-bottom: 1px solid var(--line); padding: 0 32px 0 25px; }
 .toolbar h1 { white-space: nowrap; }
 #toggle svg { width: 20px; height: 20px; }
-#readonly { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); background: var(--inset); border-radius: 6px; padding: 3px 8px; }
-#readonly svg { width: 14px; height: 14px; }
+#pending, .edit-route { gap: 6px; font-size: 13px; font-weight: 550; color: var(--blue); background: var(--selected); border-radius: 7px; padding: 6px 10px; white-space: nowrap; }
+#pending svg, .edit-route svg { width: 15px; height: 15px; }
+#pending:hover, .edit-route:hover { background: var(--tab); }
+.edit-route { margin-left: 18px; }
 .version { margin-left: auto; color: var(--muted); font-size: 13px; padding: 7px 10px; }
 .version code { color: var(--ink); font-size: 12px; }
 .version svg:last-child, .copy svg { height: 15px; width: 15px; color: var(--faint); }
@@ -269,9 +271,13 @@ footer button { width: 24px; height: 24px; border-radius: 4px; }
 @media (max-width: 680px) {
   .toolbar { height: 60px; gap: 7px; padding-right: 14px; }
   .toolbar h1 { font-size: 18px; }
-  #readonly, .version > span, .version svg:first-child, .primary span, kbd { display: none; }
+  .version > span, .version svg:first-child, #refresh span, kbd { display: none; }
   .version { padding: 5px; gap: 5px; }
-  .primary { width: 33px; height: 33px; padding: 0; }
+  #refresh { width: 33px; height: 33px; padding: 0; }
+  #pending { padding: 4px 6px; font-size: 12px; }
+  #pending svg, .detail-head:has(.edit-route) .detail-id { display: none; }
+  .edit-route { font-size: 12px; padding: 6px 8px; margin-left: 12px; }
+  .detail-head:has(.edit-route) { flex-wrap: wrap; padding-block: 8px; row-gap: 5px; }
   .workspace { padding: 15px 12px 24px; }
   #filters { flex-direction: column; gap: 12px; margin: 0 0 13px; }
   .search { width: 100%; height: 39px; }
@@ -309,6 +315,8 @@ footer button { width: 24px; height: 24px; border-radius: 4px; }
   .facts dl > div { flex-direction: column; align-items: stretch; gap: 6px; }
 }
 @media (max-width: 370px) {
+  .toolbar:has(#pending:not([hidden])) .version { display: none; }
+  #pending { margin-left: auto; }
   .detail-head { padding-inline: 10px; }
   .detail-head h2 svg { display: none; }
   .detail-head .detail-id { margin-left: 6px; padding-left: 6px; }
@@ -317,3 +325,53 @@ footer button { width: 24px; height: 24px; border-radius: 4px; }
   th { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { #refresh:disabled svg { animation: none; } }
+
+/* Route editor and draft review */
+body:has(#editor[open]) { overflow: hidden; }
+#editor {
+  width: min(480px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line); padding: 0; border-radius: 15px;
+  background: var(--paper); color: var(--ink); box-shadow: 0 22px 80px #071b3940, 0 4px 12px #0d214219;
+}
+#editor::backdrop { background: #12254155; }
+.modal-head, .modal-actions { display: flex; align-items: center; gap: 10px; padding: 14px 21px; }
+.modal-head { border-bottom: 1px solid var(--soft); }
+.modal-head > svg { color: var(--blue); width: 20px; height: 20px; }
+.modal-head h2 { font-size: 17px; }
+#dismiss { margin-left: auto; margin-right: -6px; }
+.modal-body { display: grid; gap: 16px; padding: 20px 22px; }
+.match-fields { display: grid; grid-template-columns: 1.4fr 1fr; gap: 13px; }
+#editor label { display: grid; gap: 6px; font-weight: 550; font-size: 13px; min-width: 0; }
+#editor input, #editor select {
+  background: var(--paper); color: var(--ink); height: 38px; font: 400 14px var(--ui);
+  border: 1px solid var(--line); padding-inline: 10px; border-radius: 7px; min-width: 0; width: 100%;
+}
+#editor input:focus, #editor select:focus { border-color: var(--wire); box-shadow: 0 0 0 3px #2175fb16; outline: none; }
+#targets, .publish-note { display: flex; align-items: flex-start; gap: 9px; font-size: 12px; color: var(--muted); }
+#targets { padding: 12px 14px; border-radius: 9px; background: var(--selected); gap: 12px; align-items: center; }
+#targets svg { color: var(--blue); height: 22px; width: 22px; }
+#targets small { display: block; font-size: 12px; margin-bottom: 2px; }
+#targets code { display: block; color: var(--ink); overflow-wrap: anywhere; }
+.publish-note svg { height: 15px; width: 15px; margin-top: 2px; }
+.publish-note code { font-size: inherit; }
+#publish-error { padding: 10px 12px; border-radius: 7px; color: var(--warning); background: var(--warn-bg); font-size: 13px; overflow-wrap: anywhere; }
+.modal-actions { border-top: 1px solid var(--soft); background: var(--canvas); }
+.modal-actions button { padding: 0 14px; height: 36px; font-size: 13px; }
+.modal-actions button:first-child { margin-right: auto; padding: 0 6px; color: var(--muted); }
+.modal-actions button:first-child:hover { color: var(--ink); }
+.secondary { background: var(--paper); border: 1px solid var(--line); }
+.secondary:hover, .change:hover { background: var(--hover); }
+.change { display: flex; gap: 13px; border: 1px solid var(--line); padding: 12px; font-size: 13px; text-align: left; }
+.change span { flex: 1; overflow-wrap: anywhere; }
+.change small, .change del { color: var(--muted); }
+.change del { display: block; margin-bottom: 3px; }
+.change svg { color: var(--blue); width: 16px; }
+@media (max-width: 540px) {
+  .match-fields { grid-template-columns: 1fr; }
+  #editor input, #editor select { font-size: 16px; height: 41px; }
+  .modal-head, .modal-actions { padding: 12px 15px; gap: 6px; }
+  .modal-body { padding: 16px; gap: 14px; }
+  .modal-actions button { font-size: 13px; padding: 0 9px; height: 40px; }
+  .modal-actions svg { display: none; }
+  .detail-head:has(.edit-route) h2 svg { display: none; }
+}

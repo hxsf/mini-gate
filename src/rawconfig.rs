@@ -1,4 +1,3 @@
-use crate::config::Config;
 use crate::rule::{DomainMatcher, PathMatcher, RuleMatcher};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -20,9 +19,6 @@ pub enum ParseConfigError {
     },
 }
 
-pub fn parse_config(content: String) -> Result<Config, ParseConfigError> {
-    Config::parse_string(content)
-}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RawConfig {
     pub(crate) routes: Vec<Route>,

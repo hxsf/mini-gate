@@ -17,7 +17,9 @@
     <symbol id="ic-server" viewBox="0 0 24 24"><rect x="2.5" y="3" width="19" height="7.5" rx="2"/><rect x="2.5" y="13.5" width="19" height="7.5" rx="2"/><path d="M6.5 6.8h.5m-.5 10.4h.5m4-10.4h6m-6 10.4h6"/></symbol>
     <symbol id="ic-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></symbol>
     <symbol id="ic-flow" viewBox="0 0 24 24"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="2" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/><path d="M8 12h4m4-7h-2a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></symbol>
-    <symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="ic-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M3.5 20.5l4.6-1L21 6.6a1.7 1.7 0 0 0 0-2.4L19.8 3a1.7 1.7 0 0 0-2.4 0L4.5 15.9Z"/></symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="ic-send" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
     <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12.5" height="13" rx="2.5"/><path d="M15.5 5.5v-1A2.5 2.5 0 0 0 13 2H5a2.5 2.5 0 0 0-2.5 2.5V13A2.5 2.5 0 0 0 5 15.5h.5"/></symbol>
     <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-.9 6M20 4v6h-6"/></symbol>
     <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
@@ -26,7 +28,6 @@
     <symbol id="ic-lang" viewBox="0 0 24 24"><path d="M2 5h12M8 2v3m3 0c-.5 6-4 10-9 12M5 9c1 2.5 3 4.5 5 6m2 6 5-12 5 12m-8-4h6"/></symbol>
     <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.3"/></symbol>
     <symbol id="ic-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-    <symbol id="ic-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="ic-revision" viewBox="0 0 24 24"><path d="M2 12h5m10 0h5"/><circle cx="12" cy="12" r="5"/></symbol>
     <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l4 2"/></symbol>
     <symbol id="ic-panel" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M9 4v16M5.5 8H6m-.5 4H6"/></symbol>
@@ -47,7 +48,7 @@
     <header class="toolbar">
       <button class="icon-button" id="toggle" aria-controls="sidebar"><svg><use href="#ic-panel"/></svg></button>
       <h1></h1>
-      <span id="readonly"></span>
+      <button id="pending" hidden></button>
       <button id="revision-copy" class="version" data-copy hidden></button>
       <button id="refresh" class="primary"></button>
     </header>
@@ -64,6 +65,7 @@
       <div id="content" aria-busy="true"></div>
     </div>
   </main>
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
   <div id="toast" role="status" hidden></div>
 </body>
 </html>

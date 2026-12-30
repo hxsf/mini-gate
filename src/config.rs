@@ -1,41 +1,11 @@
-use crate::rawconfig::{ParseConfigError, RawConfig, SerdeJsonSnafu, parse_config};
+use crate::rawconfig::{ParseConfigError, RawConfig, SerdeJsonSnafu};
 use crate::rule::{Rule, RuleMatcher};
 use crate::runtime::RuntimeConfig;
-use crate::snapshot::{ConfigSnapshot, Revision};
+use crate::snapshot::ConfigSnapshot;
 use crate::upstream::Upstream;
-use arc_swap::ArcSwap;
 use indexmap::IndexMap;
-use parking_lot::Mutex;
 use snafu::ResultExt;
 use std::sync::Arc;
-
-pub struct ConfigManager {
-    current: ArcSwap<Config>,
-    write_lock: Mutex<()>,
-}
-
-impl ConfigManager {
-    pub fn new(config: Config) -> Self {
-        Self{ current: ArcSwap::new(Arc::new(config)), write_lock: Mutex::new(()) }
-    }
-    pub fn parse_string(content: String) -> Result<Self, ParseConfigError> {
-        let c = parse_config(content)?;
-        Ok(Self::new(c))
-    }
-    pub fn update(&self, old: &Revision, config_snapshot: Config) -> Revision {
-        let _lock = self.write_lock.lock();
-        let current = &self.current.load().snapshot.revision;
-        if current != old {
-            return current.clone();
-        }
-        let current = config_snapshot.snapshot.revision.clone();
-        self.current.store(Arc::new(config_snapshot));
-        current
-    }
-    pub fn current(&self) -> Arc<Config> {
-        self.current.load().clone()
-    }
-}
 
 pub(crate) struct Config {
     pub(crate) runtime: RuntimeConfig,
@@ -44,8 +14,7 @@ pub(crate) struct Config {
 
 impl Config {
     pub fn parse_string(content: String) -> Result<Self, ParseConfigError> {
-        let raw_config: RawConfig =
-            serde_json::from_str(&content).context(crate::rawconfig::ParseJsonSnafu)?;
+        let raw_config: RawConfig = serde_json::from_str(&content).context(crate::rawconfig::ParseJsonSnafu)?;
         Self::from_raw(raw_config)
     }
     pub fn from_raw(raw_config: RawConfig) -> Result<Self, ParseConfigError> {

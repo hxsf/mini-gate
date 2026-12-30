@@ -27,6 +27,8 @@ let view = currentView();
 let segment = 0, page = 0, selected = 0;
 let snapshot, uptime, lastSync, busy = false, failed = false;
 let toastTimer;
+const editor = $('#editor');
+let draft, publishing = false;
 
 function currentView() {
   const hash = location.hash.slice(1);
@@ -61,7 +63,11 @@ function renderChrome() {
   document.title = name + ' · mini-gate';
   $('h1').textContent = name;
   $('#toggle').title = $('#scrim').ariaLabel = t('切换侧栏', 'Toggle sidebar');
-  $('#readonly').innerHTML = icon('eye') + t('只读', 'Read only');
+  $('#pending').hidden = !draft;
+  if (draft) {
+    $('#pending').innerHTML = icon('edit') + t('草稿 ', 'Drafts ') + draft.edits.size;
+    $('#pending').title = t('查看待发布的更改', 'Review pending changes');
+  }
   $('#theme').innerHTML = icon(dark ? 'sun' : 'moon');
   $('#theme').title = dark ? t('浅色模式', 'Light mode') : t('深色模式', 'Dark mode');
   $('#language').innerHTML = icon('lang') + t('简体中文', 'English');
@@ -155,7 +161,8 @@ function diagram(row) {
     <div class="detail-head">
       <h2>${icon('flow')}${isRoutes() ? t('转发路径', 'Forwarding path') : t('上游详情', 'Upstream details')}</h2>
       <span class="detail-id">${isRoutes() ? t('规则', 'Rule') + ' #' + pad(row.index + 1) : esc(displayName(group.name))}</span>
-      ${isRoutes() ? `<button class="text-button" data-group="${group.index}">${t('查看上游组', 'View upstream')}${icon('right')}</button>` : ''}
+      ${isRoutes() ? `<button class="text-button" data-group="${group.index}">${t('查看上游组', 'View upstream')}${icon('right')}</button>
+        <button class="edit-route" data-edit="${row.index}">${icon('edit')}${t('编辑路由', 'Edit route')}</button>` : ''}
     </div>
     <div class="diagram">
       <div class="nodes">${left || `<span class="unlinked">${t('暂无关联路由', 'No routes assigned')}</span>`}</div>
@@ -320,6 +327,10 @@ document.addEventListener('click', async event => {
     } catch {
       showToast(t('无法访问剪贴板，请手动复制', 'Clipboard unavailable. Copy manually.'));
     }
+  } else if (el.hasAttribute('data-edit')) {
+    const index = Number(el.dataset.edit);
+    if (draft && draft.base.etag !== snapshot.etag) reviewDraft();
+    else editRoute(index);
   } else if (group != null || route != null) {
     navigate(group != null ? 'upstreams' : 'routes', Number(group ?? route));
   } else if (filter != null || reset != null) {
@@ -339,6 +350,7 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('keydown', event => {
+  if (editor.open) return;
   if (event.key === 'Escape' && !$('#scrim').hidden) {
     openSidebar(false);
     $('#toggle').focus();
@@ -350,6 +362,176 @@ document.addEventListener('keydown', event => {
     const row = event.target.closest('tr');
     const next = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
     if (next) selectRow(next, true);
+  }
+});
+
+// The table always shows the live snapshot. Drafts keep the exact base of the edit.
+function openEditor(title, base, body, actions) {
+  editor.innerHTML = `<form id="route-form">
+    <div class="modal-head">
+      ${icon('edit')}<h2 id="editor-title">${title}</h2>
+      <button id="dismiss" type="button" class="icon-button" aria-label="${t('关闭', 'Close')}">${icon('close')}</button>
+    </div>
+    <div class="modal-body">
+      ${body}
+      <p class="publish-note">${icon('info')}<span>${t('基于', 'Based on')} <code>${esc(base.revision.slice(0, 8))}</code> ·
+        ${t('仅本次运行有效，重启后恢复。', 'In-memory only. Restarting restores the file configuration.')}</span></p>
+      <p role="alert" id="publish-error" hidden></p>
+    </div>
+    <div class="modal-actions">${actions}</div>
+  </form>`;
+  $('#dismiss').onclick = () => editor.close();
+  if (!editor.open) editor.showModal();
+  editor.scrollTop = 0;
+}
+
+function editRoute(index) {
+  if (busy) return showToast(t('正在同步，请稍后编辑', 'Syncing. Try again shortly.'));
+  const base = draft?.base ?? snapshot;
+  const original = base.raw.routes[index];
+  const rule = draft?.edits.get(index) ?? original;
+  const otherEdits = draft && (draft.edits.size > 1 || !draft.edits.has(index));
+  const options = base.upstreams.map(g =>
+    `<option value="${g.index}" ${rule.upstream === g.name ? 'selected' : ''}>${esc(displayName(g.name))}</option>`
+  ).join('');
+  openEditor(t('编辑路由', 'Edit route') + ' #' + pad(index + 1), base, `
+    <div class="match-fields">
+      <label>${t('主机', 'Host')}
+        <input name="host" type="text" spellcheck="false" autocapitalize="off" autocomplete="off"
+          placeholder="${t('留空匹配任意主机', 'Any host if empty')}"></label>
+      <label>${t('路径前缀', 'Path prefix')}
+        <input name="path" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/" required></label>
+    </div>
+    <label>${groupName()}<select name="upstream">${options}</select></label>
+    <div id="targets"></div>`, `
+    <button type="button" id="cancel">${t('取消', 'Cancel')}</button>
+    <button type="submit" class="${otherEdits ? 'primary' : 'secondary'}">${t('保存草稿', 'Save draft')}</button>
+    ${otherEdits ? '' : `<button type="button" class="primary" id="quick">${icon('send')}${t('保存并发布', 'Save & publish')}</button>`}`);
+  const form = $('#route-form');
+  const { host, path, upstream } = form.elements;
+  host.value = rule.host;
+  path.value = rule.path_prefix;
+  const group = () => base.upstreams[Number(upstream.value)];
+  const changed = () => host.value !== original.host || path.value !== original.path_prefix || group().name !== original.upstream;
+  function update() {
+    path.setCustomValidity(path.value.startsWith('/') ? '' : t('路径前缀应以 / 开头', 'Start the path with /'));
+    form.querySelector('[type=submit]').disabled = !changed() && !draft?.edits.has(index);
+    if ($('#quick')) $('#quick').disabled = !changed() || base.etag !== snapshot.etag;
+    $('#targets').innerHTML = icon('server') + `<div><small>${strategy(group())}</small>
+      ${group().servers.map(s => `<code>${esc(s)}</code>`).join('')}</div>`;
+  }
+  update();
+  form.oninput = update;
+  $('#cancel').onclick = () => editor.close();
+  function edited() {
+    return { ...original, host: host.value, path_prefix: path.value, upstream: group().name };
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    const edits = new Map(draft?.edits);
+    if (changed()) edits.set(index, edited());
+    else edits.delete(index);
+    draft = edits.size ? { base, edits } : null;
+    editor.close();
+    render();
+    showToast(edits.has(index) ? t('已保存到本页草稿', 'Draft saved in this tab') : t('已撤销此条更改', 'Change undone'));
+  };
+  if ($('#quick')) $('#quick').onclick = () => {
+    if (form.reportValidity()) publish(base, new Map([[index, edited()]]));
+  };
+}
+
+function reviewDraft() {
+  if (busy) return showToast(t('正在同步，请稍后编辑', 'Syncing. Try again shortly.'));
+  const { base, edits } = draft;
+  const stale = base.etag !== snapshot.etag;
+  const describe = rule => `${esc(host(rule))} <code>${esc(rule.path_prefix)}</code> → ${esc(displayName(rule.upstream))}`;
+  const changes = [...edits].map(([i, rule]) => `
+    <button type="button" class="change" data-revise="${i}">
+      <small>#${pad(i + 1)}</small><span><del>${describe(base.raw.routes[i])}</del>${describe(rule)}</span>${icon('edit')}
+    </button>`).join('');
+  openEditor(t('待发布的更改', 'Review changes'), base, changes, `
+    <button type="button" id="discard">${t('放弃草稿', 'Discard drafts')}</button>
+    <button type="submit" class="primary" ${stale ? 'disabled' : ''}>${icon('send')}
+      ${t('发布更改', 'Publish changes')} (${edits.size})</button>`);
+  if (stale) publishError(conflictMessage());
+  for (const button of editor.querySelectorAll('[data-revise]')) {
+    button.onclick = () => editRoute(Number(button.dataset.revise));
+  }
+  $('#discard').onclick = () => {
+    if (!confirm(t('放弃本页全部草稿？', 'Discard all drafts in this tab?'))) return;
+    draft = null;
+    editor.close();
+    render();
+  };
+  $('#route-form').onsubmit = event => {
+    event.preventDefault();
+    if (!stale) publish(base, edits);
+  };
+}
+
+function publishError(message) {
+  $('#publish-error').textContent = message;
+  $('#publish-error').hidden = false;
+}
+
+const conflictMessage = () => t('配置已变更，草稿已保留。请关闭窗口并刷新，核对最新规则后放弃旧草稿、重新编辑。',
+  'Configuration changed. Drafts kept. Close and refresh, review the latest rules, then discard the old drafts and edit again.');
+
+async function publish(base, edits) {
+  if (publishing || busy) return;
+  // Keep all original declarations, including unused groups and repeated addresses.
+  const candidate = { ...base.raw, routes: base.raw.routes.map((r, i) => edits.get(i) ?? r) };
+  const controls = editor.querySelectorAll('button:enabled, input, select');
+  draft = { base, edits };
+  renderChrome();
+  publishing = true;
+  controls.forEach(c => c.disabled = true);
+  $('#publish-error').hidden = true;
+  try {
+    const response = await fetch('/api/config', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': base.etag },
+      body: JSON.stringify(candidate), signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 412) {
+      publishError(conflictMessage());
+      return;
+    }
+    if ([404, 405].includes(response.status)) {
+      publishError(t('此管理服务尚未支持 PUT /api/config。', 'This service does not support PUT /api/config yet.'));
+      return;
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      publishError(result?.error || t('发布失败', 'Publish failed') + ' · HTTP ' + response.status);
+      return;
+    }
+    if (response.status !== 200 || !result?.revision) {
+      publishError(t('未收到发布版本，草稿已保留。请刷新核对运行配置。', 'Missing revision. Draft kept. Refresh to check the active configuration.'));
+      return;
+    }
+    draft = null;
+    editor.close();
+    renderChrome();
+    await sync(true, true);
+    if (!failed) showToast(snapshot.revision === result?.revision
+      ? t('已发布，运行配置已更新', 'Published to the running gateway')
+      : t('已发布，当前显示最新版本', 'Published. Showing the latest version.'));
+    else showToast(t('已发布，请刷新核对运行配置', 'Published. Refresh to check the active configuration.'));
+  } catch {
+    publishError(t('未能确认发布结果，请刷新核对运行配置。', 'Could not confirm publication. Refresh to check the active configuration.'));
+  } finally {
+    publishing = false;
+    controls.forEach(c => c.disabled = false);
+  }
+}
+
+$('#pending').onclick = reviewDraft;
+editor.oncancel = event => { if (publishing) event.preventDefault(); };
+window.addEventListener('beforeunload', event => {
+  if (draft || publishing) {
+    event.preventDefault();
+    event.returnValue = true;
   }
 });
 
@@ -371,11 +553,11 @@ async function loadSnapshot(revision) {
     if (!group) throw Error('Unknown upstream');
     return { ...rule, index, group };
   });
-  return { revision, etag, upstreams, routes };
+  return { revision, etag, raw: data.config, upstreams, routes };
 }
 
-async function sync(manual = false) {
-  if (busy) return;
+async function sync(manual = false, silent = false) {
+  if (busy || editor.open) return;
   busy = true;
   $('#refresh').disabled = true;
   $('#content').ariaBusy = 'true';
@@ -394,7 +576,7 @@ async function sync(manual = false) {
       renderConnection();
       if (view === 'status') renderStatus();
     }
-    if (manual) showToast(t('已刷新', 'Refreshed'));
+    if (manual && !silent) showToast(t('已刷新', 'Refreshed'));
   } catch {
     failed = true;
     renderConnection();
